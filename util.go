@@ -45,6 +45,16 @@ func cwdDir() string {
 	return wd
 }
 
+// sqliteDSN enables WAL and a busy timeout so readers are not blocked by the
+// daily update transaction.
+func sqliteDSN(path string) string {
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
+	return path + sep + "_busy_timeout=5000&_journal_mode=WAL&_synchronous=NORMAL"
+}
+
 func str2int64(str string) int64 {
 	s := strings.TrimSpace(str)
 	i, err := strconv.ParseInt(s, 10, 64)

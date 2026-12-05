@@ -126,6 +126,10 @@ func (al *ArchLoong) DBUpdate() bool {
 		if err := tx.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&Package{}).Error; err != nil {
 			return err
 		}
+		// Cached file lists belong to the previous package database.
+		if err := tx.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&FileCache{}).Error; err != nil {
+			return err
+		}
 
 		if err := UpdatePackages(al, tx, downloaded); err != nil {
 			return err
@@ -148,6 +152,10 @@ func (al *ArchLoong) DBUpdate() bool {
 		return false
 	}
 
+	al.setDataVersion(remote.Unix())
+	if al.filesCache != nil {
+		al.filesCache.reset()
+	}
 	return true
 }
 

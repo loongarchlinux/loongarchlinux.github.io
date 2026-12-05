@@ -47,3 +47,19 @@ All endpoints are under `/api/v1`:
 - `GET /:repo/:arch/:name/download/` – redirect to a package mirror
 
 `HEAD` is supported for all endpoints.
+
+## Caching
+
+- Package and mirror endpoints send `Cache-Control: public, max-age=300`
+  and a weak `ETag` derived from the database sync timestamp (or the mirror
+  list hash), so revalidation is answered with `304 Not Modified` without
+  querying SQLite.
+- `/version/` is cached for 60 seconds in the browser, the upstream
+  `version.yaml` is cached for 5 minutes in memory, and the last good copy is
+  served if the mirrors are temporarily unreachable.
+- Package file lists are cached in memory (64 MiB LRU) and persisted in
+  SQLite (`file_caches`, gzip-compressed JSON), so a restart does not have to
+  scan the multi-megabyte `*.files` archives again.
+- SQLite runs in WAL mode with a busy timeout, so the daily update transaction
+  does not block readers.
+

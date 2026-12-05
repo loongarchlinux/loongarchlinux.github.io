@@ -28,17 +28,21 @@ func newTestArchLoong(t *testing.T) *ArchLoong {
 	if err != nil {
 		t.Fatalf("open test database: %v", err)
 	}
-	if err := db.AutoMigrate(&Attr{}, &Repo{}, &Arch{}, &Base{}, &Package{}); err != nil {
+	if err := db.AutoMigrate(&Attr{}, &Repo{}, &Arch{}, &Base{}, &Package{}, &FileCache{}); err != nil {
 		t.Fatalf("migrate test database: %v", err)
 	}
 
-	return &ArchLoong{
+	al := &ArchLoong{
 		cfg: &Config{
 			Mirrors: []string{"https://mirror.example/loongarch/archlinux"},
 			Origins: []string{"http://localhost:1313"},
 		},
 		db: db,
 	}
+	al.filesCache = newPackageFilesCache(filesCacheMaxBytes, filesCacheMaxItems)
+	al.setMirrors(al.cfg.Mirrors)
+	al.loadDataVersion()
+	return al
 }
 
 func seedTestPackage(t *testing.T, al *ArchLoong) uint {

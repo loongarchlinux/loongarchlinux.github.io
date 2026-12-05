@@ -7,10 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-co-op/gocron"
+	"golang.org/x/sync/singleflight"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
@@ -26,6 +28,16 @@ type ArchLoong struct {
 	route    *gin.Engine
 	db       *gorm.DB
 	mirrorMu sync.RWMutex
+
+	mirrorHash         atomic.Uint64
+	dataVersion        atomic.Int64
+	dataVersionChecked atomic.Int64
+	dataVersionMu      sync.Mutex
+	versionMu          sync.Mutex
+	versionBody        []byte
+	versionAt          time.Time
+	filesCache         *packageFilesCache
+	filesGroup         singleflight.Group
 }
 
 func NewArchLoong(cfg *Config) *ArchLoong {
@@ -33,7 +45,7 @@ func NewArchLoong(cfg *Config) *ArchLoong {
 		cfg:  cfg,
 		cron: gocron.NewScheduler(time.Local),
 	}
-	db, err := gorm.Open(sqlite.Open(cfg.Sqlite), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(sqliteDSN(cfg.Sqlite)), &gorm.Config{})
 	if err != nil {
 		panic("failed to connect database")
 	}
@@ -42,9 +54,12 @@ func NewArchLoong(cfg *Config) *ArchLoong {
 	db.AutoMigrate(&Arch{})
 	db.AutoMigrate(&Base{})
 	db.AutoMigrate(&Package{})
-	db.AutoMigrate(&PackageFiles{})
+	db.AutoMigrate(&FileCache{})
 	al.db = db
+	al.filesCache = newPackageFilesCache(filesCacheMaxBytes, filesCacheMaxItems)
+	al.setMirrors(cfg.Mirrors)
 	al.loadMirrors()
+	al.loadDataVersion()
 
 	return al
 }
@@ -60,6 +75,7 @@ func (al *ArchLoong) setMirrors(mirrors []string) {
 	al.mirrorMu.Lock()
 	al.cfg.Mirrors = append([]string(nil), mirrors...)
 	al.mirrorMu.Unlock()
+	al.mirrorHash.Store(mirrorsHash(mirrors))
 }
 
 // loadMirrors merges mirrors discovered by earlier updates into the config.

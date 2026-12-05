@@ -159,11 +159,19 @@ func Version(c *gin.Context) {
 	}
 	release := &Release{}
 
-	data := al.getURLBytes("/iso/latest/arch/version.yaml")
+	data := al.getVersionYAML()
 	if len(data) == 0 {
 		c.String(http.StatusNotFound, "404 page not found")
 		return
 	}
+
+	etag := makeBodyETag(data)
+	c.Header("ETag", etag)
+	if etagMatch(c.GetHeader("If-None-Match"), etag) {
+		c.Status(http.StatusNotModified)
+		return
+	}
+
 	if err := yaml.Unmarshal(data, release); err != nil {
 		c.String(http.StatusNotFound, "404 page not found")
 		return
@@ -272,8 +280,7 @@ func OnePackageFiles(c *gin.Context) {
 		return
 	}
 
-	pkgver := pkg.Name + "-" + pkg.Version
-	flist, err := al.getPkgFiles(r.Name, pkgver)
+	flist, err := al.getPackageFiles(r.Name, a.Name, pkg.Name, pkg.Version)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to read package file list"})
 		return
@@ -507,6 +514,7 @@ func (al *ArchLoong) SetupRouter() *gin.Engine {
 		}))
 	}
 	al.route.Use(ArchLoongMiddleware(al))
+	al.route.Use(al.httpCache())
 
 	v1 := al.route.Group("/api/v1")
 	routes := []struct {
