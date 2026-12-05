@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,16 +18,22 @@ import (
 	"gorm.io/gorm/logger"
 )
 
+var testDBSeq atomic.Uint64
+
 func newTestArchLoong(t *testing.T) *ArchLoong {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
-	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.ReplaceAll(t.Name(), "/", "_"))
+	dsn := fmt.Sprintf("file:%s_%d?mode=memory&cache=shared",
+		strings.ReplaceAll(t.Name(), "/", "_"), testDBSeq.Add(1))
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
 	if err != nil {
 		t.Fatalf("open test database: %v", err)
+	}
+	if sqlDB, err := db.DB(); err == nil {
+		t.Cleanup(func() { sqlDB.Close() })
 	}
 	if err := db.AutoMigrate(&Attr{}, &Repo{}, &Arch{}, &Base{}, &Package{}, &FileCache{}, &PackageDep{}); err != nil {
 		t.Fatalf("migrate test database: %v", err)

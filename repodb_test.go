@@ -82,9 +82,16 @@ any
 	if len(entries) != 2 {
 		t.Fatalf("entries = %d, want 2", len(entries))
 	}
+	byName := make(map[string]repoEntry, len(entries))
+	for _, entry := range entries {
+		byName[entry.Name] = entry
+	}
 
-	foo := entries[0]
-	if foo.Name != "foo" || foo.Base != "foo" || foo.Version != "1.0-1" {
+	foo, ok := byName["foo"]
+	if !ok {
+		t.Fatalf("foo missing from %+v", entries)
+	}
+	if foo.Base != "foo" || foo.Version != "1.0-1" {
 		t.Errorf("unexpected package: %+v", foo)
 	}
 	if foo.CompressedSize != 123 || foo.InstalledSize != 456 {
@@ -103,8 +110,12 @@ any
 		t.Errorf("FileName = %q", foo.FileName)
 	}
 
-	if entries[1].Base != "standalone" {
-		t.Errorf("missing BASE should fall back to NAME, got %q", entries[1].Base)
+	standalone, ok := byName["standalone"]
+	if !ok {
+		t.Fatalf("standalone missing from %+v", entries)
+	}
+	if standalone.Base != "standalone" {
+		t.Errorf("missing BASE should fall back to NAME, got %q", standalone.Base)
 	}
 }
 
