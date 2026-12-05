@@ -2,13 +2,16 @@ package main
 
 import (
 	"fmt"
-	"io/ioutil"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Jguer/go-alpm/v2"
 )
+
+var httpClient = &http.Client{Timeout: 15 * time.Second}
 
 func str2int64(str string) int64 {
 	s := strings.TrimSpace(str)
@@ -20,20 +23,25 @@ func str2int64(str string) int64 {
 }
 
 func getURL(url string) (body []byte, err error) {
-	var resp *http.Response
-
-	resp, err = http.Get(url)
-	defer resp.Body.Close()
+	resp, err := httpClient.Get(url)
 	if err != nil {
 		fmt.Println("http get request error:", err)
-		return
+		return nil, err
 	}
-	body, err = ioutil.ReadAll(resp.Body)
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= http.StatusBadRequest {
+		err = fmt.Errorf("http get %s: unexpected status %s", url, resp.Status)
+		fmt.Println(err)
+		return nil, err
+	}
+
+	body, err = io.ReadAll(resp.Body)
 	if err != nil {
 		fmt.Println("read body error:", err)
-		return
+		return nil, err
 	}
-	return
+	return body, nil
 }
 
 func dep2str_list(deps []alpm.Depend) []string {

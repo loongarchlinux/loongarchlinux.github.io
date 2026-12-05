@@ -2,16 +2,28 @@ package main
 
 import (
 	"database/sql/driver"
+	"fmt"
 	"strings"
 )
 
 type Strlist []string
 
 func (m *Strlist) Scan(val interface{}) error {
-	s := val.(string)
+	var s string
+	switch v := val.(type) {
+	case nil:
+		*m = Strlist{}
+		return nil
+	case string:
+		s = v
+	case []byte:
+		s = string(v)
+	default:
+		return fmt.Errorf("unsupported type for Strlist: %T", val)
+	}
+
 	if len(s) > 0 {
-		ss := strings.Split(s, "|")
-		*m = ss
+		*m = strings.Split(s, "|")
 	} else {
 		*m = Strlist{}
 	}

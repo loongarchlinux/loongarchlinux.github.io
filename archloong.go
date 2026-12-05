@@ -142,6 +142,5 @@ func (al *ArchLoong) Server() {
 	if al.cfg.Mode == "release" {
 		gin.SetMode(gin.ReleaseMode)
 	}
-	al.route = gin.Default()
 	al.WebServer()
 }

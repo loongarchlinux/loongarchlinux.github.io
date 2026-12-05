@@ -1,10 +1,10 @@
-module main
+module loongarchlinux.org/archloong
 
 go 1.20
 
 require (
 	github.com/BurntSushi/toml v1.3.2
-	github.com/Jguer/go-alpm/v2 v2.2.0
+	github.com/Jguer/go-alpm/v2 v2.3.1
 	github.com/gin-contrib/cors v1.4.0
 	github.com/gin-gonic/gin v1.9.1
 	github.com/go-co-op/gocron v1.28.3

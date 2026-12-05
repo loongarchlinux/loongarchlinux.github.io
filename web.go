@@ -2,48 +2,61 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"math/rand"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
-
 	"text/template"
+	"time"
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	"gopkg.in/yaml.v3"
 )
 
-func parseOffset(page string) (limit, offset int) {
-	limit = 100
-	p, e := strconv.Atoi(page)
-	if e != nil {
-		return limit, 0
+const (
+	pageLimit = 100
+	maxPage   = 1000000
+)
+
+func parseOffset(page string) (pageNum, limit, offset int) {
+	limit = pageLimit
+	pageNum = 1
+	if p, err := strconv.Atoi(page); err == nil {
+		pageNum = p
+	}
+	if pageNum < 1 {
+		pageNum = 1
+	}
+	if pageNum > maxPage {
+		pageNum = maxPage
 	}
 
-	offset = (p - 1) * limit
+	offset = (pageNum - 1) * limit
 
 	return
 }
 
 func parseSort(c *gin.Context) (order string) {
+	order = "packages.name"
 	sort := c.DefaultQuery("sort", "pkgname")
-	if sort == "pkgname" {
+	switch sort {
+	case "pkgname":
 		order = "packages.name"
-	} else if sort == "-pkgname" {
+	case "-pkgname":
 		order = "packages.name desc"
-	} else if sort == "repo" {
+	case "repo":
 		order = "Repo__name"
-	} else if sort == "-repo" {
+	case "-repo":
 		order = "Repo__name desc"
-	} else if sort == "arch" {
+	case "arch":
 		order = "Arch__name"
-	} else if sort == "-arch" {
+	case "-arch":
 		order = "Arch__name desc"
-	} else if sort == "last_update" {
+	case "last_update":
 		order = "packages.build_date"
-	} else if sort == "-last_update" {
+	case "-last_update":
 		order = "packages.build_date desc"
 	}
 	return
@@ -62,12 +75,9 @@ func pageCount(total int64, limit int) int {
 }
 
 func MirrorList(c *gin.Context) {
-	al, ok := c.MustGet("archloong").(*ArchLoong)
-	if !ok {
-		fmt.Printf("%#v\n", al.db)
-	}
+	al := c.MustGet("archloong").(*ArchLoong)
 
-	if strings.Index(c.GetHeader("Accept"), "json") > 0 {
+	if strings.Contains(c.GetHeader("Accept"), "json") {
 		c.JSON(http.StatusOK, al.cfg.Mirrors)
 		return
 	}
@@ -126,20 +136,15 @@ func MirrorList(c *gin.Context) {
 	}
 
 	buf := new(strings.Builder)
-	tmpl.Execute(buf, mlist)
+	if err := tmpl.Execute(buf, mlist); err != nil {
+		c.String(http.StatusInternalServerError, "failed to render mirrorlist")
+		return
+	}
 	c.String(http.StatusOK, buf.String())
 }
 
 func Version(c *gin.Context) {
-	al, ok := c.MustGet("archloong").(*ArchLoong)
-	if !ok {
-		fmt.Printf("%#v\n", al.db)
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			fmt.Println("Recovered. Error:\n", r)
-		}
-	}()
+	al := c.MustGet("archloong").(*ArchLoong)
 
 	type Release struct {
 		Version    string   `yaml:"version" json:"version"`
@@ -151,42 +156,64 @@ func Version(c *gin.Context) {
 		BtHash     string   `yaml:"bthash" json:"bthash"`
 		Mirrors    []string `json:"mirrors"`
 	}
-	var release *Release
+	release := &Release{}
 
 	data := al.getURLBytes("/iso/latest/arch/version.yaml")
-	err := yaml.Unmarshal(data, &release)
-	if err != nil {
+	if len(data) == 0 {
 		c.String(http.StatusNotFound, "404 page not found")
 		return
 	}
-	release.Mirrors = al.cfg.Mirrors
+	if err := yaml.Unmarshal(data, release); err != nil {
+		c.String(http.StatusNotFound, "404 page not found")
+		return
+	}
+	release.Mirrors = append([]string(nil), al.cfg.Mirrors...)
 	c.JSON(http.StatusOK, release)
 }
 
 func OnePackage(c *gin.Context) {
-	al, ok := c.MustGet("archloong").(*ArchLoong)
-	if !ok {
-		fmt.Printf("%#v\n", al.db)
-	}
+	al := c.MustGet("archloong").(*ArchLoong)
 	var pkg Package
 	id := c.Query("id")
 	repo := c.Query("repo")
 	arch := c.Query("arch")
 	name := c.Query("name")
+
 	if id != "" {
-		al.db.Joins("Arch").Joins("Repo").Joins("Base").First(&pkg, id)
+		pkgID, err := strconv.ParseUint(id, 10, 64)
+		if err != nil || pkgID == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid package id"})
+			return
+		}
+		if err := al.db.Joins("Arch").Joins("Repo").Joins("Base").First(&pkg, uint(pkgID)).Error; err != nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "package not found"})
+			return
+		}
 	} else if repo != "" && arch != "" && name != "" {
 		var r Repo
 		var a Arch
-		al.db.Where("name = ?", arch).First(&a)
-		al.db.Where("name = ?", repo).First(&r)
+		if err := al.db.Where("name = ?", arch).First(&a).Error; err != nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "package not found"})
+			return
+		}
+		if err := al.db.Where("name = ?", repo).First(&r).Error; err != nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "package not found"})
+			return
+		}
 		pkg.Name = name
 		pkg.Repo = r
 		pkg.RepoID = int(r.ID)
 		pkg.Arch = a
 		pkg.ArchID = int(a.ID)
-		al.db.Joins("Arch").Joins("Repo").Joins("Base").Where(pkg).First(&pkg)
+		if err := al.db.Joins("Arch").Joins("Repo").Joins("Base").Where(pkg).First(&pkg).Error; err != nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "package not found"})
+			return
+		}
+	} else {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "missing query parameters"})
+		return
 	}
+
 	c.JSON(http.StatusOK, gin.H{
 		"id":              pkg.ID,
 		"pkgname":         pkg.Name,
@@ -214,83 +241,136 @@ func OnePackage(c *gin.Context) {
 }
 
 func OnePackageFiles(c *gin.Context) {
-	al, ok := c.MustGet("archloong").(*ArchLoong)
-	if !ok {
-		fmt.Printf("%#v\n", al.db)
-	}
+	al := c.MustGet("archloong").(*ArchLoong)
 	repo := c.Query("repo")
 	arch := c.Query("arch")
 	name := c.Query("name")
-	var pkg Package
-	if repo != "" && arch != "" && name != "" {
-		var r Repo
-		var a Arch
-		al.db.Where("name = ?", arch).First(&a)
-		al.db.Where("name = ?", repo).First(&r)
-		pkg.Name = name
-		pkg.Repo = r
-		pkg.RepoID = int(r.ID)
-		pkg.Arch = a
-		pkg.ArchID = int(a.ID)
-		al.db.Joins("Arch").Joins("Repo").Joins("Base").Select("packages.version").Where(pkg).First(&pkg)
-		fmt.Printf("%#v\n", pkg.Version)
+	if repo == "" || arch == "" || name == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "missing query parameters"})
+		return
+	}
 
-		pkgver := pkg.Name + "-" + pkg.Version
-		if flist, err := al.getPkgFiles(r.Name, pkgver); err == nil {
-			files_count := len(flist)
-			var dir_count int
-			for i := 0; i < files_count; i++ {
-				if strings.HasSuffix(flist[i], "/") {
-					dir_count += 1
-				}
-			}
-			files := PackageFiles{
-				Name:       name,
-				Repo:       r.Name,
-				Arch:       a.Name,
-				Version:    pkg.Version,
-				FilesCount: files_count,
-				DirCount:   dir_count,
-				Files:      flist,
-			}
-			c.JSON(http.StatusOK, files)
+	var r Repo
+	var a Arch
+	var pkg Package
+	if err := al.db.Where("name = ?", arch).First(&a).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "package not found"})
+		return
+	}
+	if err := al.db.Where("name = ?", repo).First(&r).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "package not found"})
+		return
+	}
+	pkg.Name = name
+	pkg.Repo = r
+	pkg.RepoID = int(r.ID)
+	pkg.Arch = a
+	pkg.ArchID = int(a.ID)
+	if err := al.db.Joins("Arch").Joins("Repo").Joins("Base").Select("packages.version").Where(pkg).First(&pkg).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "package not found"})
+		return
+	}
+
+	pkgver := pkg.Name + "-" + pkg.Version
+	flist, err := al.getPkgFiles(r.Name, pkgver)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to read package file list"})
+		return
+	}
+
+	files_count := len(flist)
+	var dir_count int
+	for i := 0; i < files_count; i++ {
+		if strings.HasSuffix(flist[i], "/") {
+			dir_count += 1
 		}
 	}
+	files := PackageFiles{
+		Name:       name,
+		Repo:       r.Name,
+		Arch:       a.Name,
+		Version:    pkg.Version,
+		FilesCount: files_count,
+		DirCount:   dir_count,
+		Files:      flist,
+	}
+	c.JSON(http.StatusOK, files)
 }
 
 func PackageDownload(c *gin.Context) {
-	al, ok := c.MustGet("archloong").(*ArchLoong)
-	if !ok {
-		fmt.Printf("%#v\n", al.db)
-	}
+	al := c.MustGet("archloong").(*ArchLoong)
 	var pkg Package
 	repo := c.Param("repo")
 	arch := c.Param("arch")
 	name := c.Param("name")
-	if repo != "" && arch != "" && name != "" {
-		var r Repo
-		var a Arch
-		al.db.Where("name = ?", arch).First(&a)
-		al.db.Where("name = ?", repo).First(&r)
-		pkg.Name = name
-		pkg.Repo = r
-		pkg.RepoID = int(r.ID)
-		pkg.Arch = a
-		pkg.ArchID = int(a.ID)
-		al.db.Joins("Arch").Joins("Repo").Joins("Base").Select("packages.file_name").Where(pkg).First(&pkg)
-
-		randomIndex := rand.Intn(len(al.cfg.Mirrors))
-		mirror := al.cfg.Mirrors[randomIndex]
-		url := fmt.Sprintf("%s/%s/os/loong64/%s", mirror, repo, pkg.FileName)
-		c.Redirect(http.StatusFound, url)
+	if repo == "" || arch == "" || name == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "missing path parameters"})
+		return
 	}
+
+	var r Repo
+	var a Arch
+	if err := al.db.Where("name = ?", arch).First(&a).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "package not found"})
+		return
+	}
+	if err := al.db.Where("name = ?", repo).First(&r).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "package not found"})
+		return
+	}
+	pkg.Name = name
+	pkg.Repo = r
+	pkg.RepoID = int(r.ID)
+	pkg.Arch = a
+	pkg.ArchID = int(a.ID)
+	if err := al.db.Joins("Arch").Joins("Repo").Joins("Base").Select("packages.file_name").Where(pkg).First(&pkg).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "package not found"})
+		return
+	}
+	if pkg.FileName == "" {
+		c.JSON(http.StatusNotFound, gin.H{"error": "package not found"})
+		return
+	}
+	if len(al.cfg.Mirrors) == 0 {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "no mirrors configured"})
+		return
+	}
+
+	mirror := al.cfg.Mirrors[rand.Intn(len(al.cfg.Mirrors))]
+	url := fmt.Sprintf("%s/%s/os/loong64/%s", mirror, repo, pkg.FileName)
+	c.Redirect(http.StatusFound, url)
+}
+
+// packageFilters resolves repository and architecture names to records.
+// It reports false when either one does not exist.
+func (al *ArchLoong) packageFilters(repo, arch string) (Repo, Arch, bool) {
+	var r Repo
+	var a Arch
+	if repo != "" {
+		if err := al.db.Where("name = ?", repo).First(&r).Error; err != nil {
+			return r, a, false
+		}
+	}
+	if arch != "" {
+		if err := al.db.Where("name = ?", arch).First(&a).Error; err != nil {
+			return r, a, false
+		}
+	}
+	return r, a, true
+}
+
+func emptyPackageList(c *gin.Context, pageNum int) {
+	c.JSON(http.StatusOK, gin.H{
+		"page_num":   strconv.Itoa(pageNum),
+		"page_count": 0,
+		"results":    0,
+		"exacts":     nil,
+		"packages":   nil,
+	})
 }
 
 func PackageList(c *gin.Context) {
-	al, ok := c.MustGet("archloong").(*ArchLoong)
-	if !ok {
-		fmt.Printf("%#v\n", al.db)
-	}
+	al := c.MustGet("archloong").(*ArchLoong)
 
 	type Line struct {
 		ID          uint      `json:"id"`
@@ -306,10 +386,8 @@ func PackageList(c *gin.Context) {
 	arch := c.Query("arch")
 	repo := c.Query("repo")
 
-	fmt.Printf("repo: %#v\n", repo)
-
 	page := c.DefaultQuery("page", "1")
-	limit, offset := parseOffset(page)
+	pageNum, limit, offset := parseOffset(page)
 	order := parseSort(c)
 
 	var exacts []Line
@@ -320,21 +398,16 @@ func PackageList(c *gin.Context) {
 		var pkgs []Package
 		var pkg Package
 		pkg.Name = q
-		if repo != "" || arch != "" {
-			var r Repo
-			var a Arch
-			if repo != "" {
-				al.db.Where("name = ?", repo).First(&r)
-				pkg.Repo = r
-				pkg.RepoID = int(r.ID)
-			}
-			if arch != "" {
-				al.db.Where("name = ?", arch).First(&a)
-				pkg.Arch = a
-				pkg.ArchID = int(a.ID)
-			}
+		r, a, ok := al.packageFilters(repo, arch)
+		if !ok {
+			emptyPackageList(c, pageNum)
+			return
 		}
-		al.db.Debug().Joins("Arch").Joins("Repo").Select("packages.id", "packages.name", "packages.version", "packages.description", "packages.build_date").Where(pkg).Find(&pkgs)
+		pkg.Repo = r
+		pkg.RepoID = int(r.ID)
+		pkg.Arch = a
+		pkg.ArchID = int(a.ID)
+		al.db.Joins("Arch").Joins("Repo").Select("packages.id", "packages.name", "packages.version", "packages.description", "packages.build_date").Where(pkg).Find(&pkgs)
 		for i := 0; i < len(pkgs); i++ {
 			line := Line{
 				ID:          pkgs[i].ID,
@@ -349,8 +422,11 @@ func PackageList(c *gin.Context) {
 		}
 		pkg.Name = ""
 
-		al.db.Debug().Joins("Arch").Joins("Repo").Select("packages.id", "packages.name", "packages.version", "packages.description", "packages.build_date").Where(pkg).Where("packages.name like ?", "%"+q+"%").Find(&pkgs).Count(&count)
-		al.db.Debug().Joins("Arch").Joins("Repo").Select("packages.id", "packages.name", "packages.version", "packages.description", "packages.build_date").Where(pkg).Where("packages.name like ?", "%"+q+"%").Order(order).Limit(limit).Offset(offset).Find(&pkgs)
+		if err := al.db.Model(&Package{}).Joins("Arch").Joins("Repo").Where(pkg).Where("packages.name like ?", "%"+q+"%").Count(&count).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to count packages"})
+			return
+		}
+		al.db.Joins("Arch").Joins("Repo").Select("packages.id", "packages.name", "packages.version", "packages.description", "packages.build_date").Where(pkg).Where("packages.name like ?", "%"+q+"%").Order(order).Limit(limit).Offset(offset).Find(&pkgs)
 
 		for i := 0; i < len(pkgs); i++ {
 			line := Line{
@@ -368,24 +444,20 @@ func PackageList(c *gin.Context) {
 	} else {
 		var pkgs []Package
 		var pkg Package
-		if repo != "" {
-			var r Repo
-			if repo != "" {
-				al.db.Where("name = ?", repo).First(&r)
-				pkg.Repo = r
-				pkg.RepoID = int(r.ID)
-			}
+		r, a, ok := al.packageFilters(repo, arch)
+		if !ok {
+			emptyPackageList(c, pageNum)
+			return
 		}
-		if arch != "" {
-			var a Arch
-			if arch != "" {
-				al.db.Where("name = ?", arch).First(&a)
-				pkg.Arch = a
-				pkg.ArchID = int(a.ID)
-			}
+		pkg.Repo = r
+		pkg.RepoID = int(r.ID)
+		pkg.Arch = a
+		pkg.ArchID = int(a.ID)
+		if err := al.db.Model(&Package{}).Joins("Arch").Joins("Repo").Where(&pkg).Count(&count).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to count packages"})
+			return
 		}
-		al.db.Debug().Joins("Arch").Joins("Repo").Select("packages.id", "packages.name", "packages.version", "packages.description", "packages.build_date").Where(&pkg).Find(&pkgs).Count(&count)
-		al.db.Debug().Joins("Arch").Joins("Repo").Select("packages.id", "packages.name", "packages.version", "packages.description", "packages.build_date").Where(&pkg).Order(order).Limit(limit).Offset(offset).Find(&pkgs)
+		al.db.Joins("Arch").Joins("Repo").Select("packages.id", "packages.name", "packages.version", "packages.description", "packages.build_date").Where(&pkg).Order(order).Limit(limit).Offset(offset).Find(&pkgs)
 
 		for i := 0; i < len(pkgs); i++ {
 			line := Line{
@@ -402,7 +474,7 @@ func PackageList(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"page_num":   page,
+		"page_num":   strconv.Itoa(pageNum),
 		"page_count": pageCount(count, limit),
 		"results":    count,
 		"exacts":     exacts,
@@ -418,7 +490,8 @@ func ArchLoongMiddleware(al *ArchLoong) gin.HandlerFunc {
 	}
 }
 
-func (al *ArchLoong) WebServer() {
+func (al *ArchLoong) SetupRouter() *gin.Engine {
+	al.route = gin.Default()
 	if gin.Mode() == gin.DebugMode {
 		al.route.Use(cors.Default())
 	} else {
@@ -442,5 +515,11 @@ func (al *ArchLoong) WebServer() {
 		v1.GET("/package/files/", OnePackageFiles)
 		v1.GET("/:repo/:arch/:name/download/", PackageDownload)
 	}
-	al.route.Run(":" + strconv.Itoa(al.cfg.Port))
+	return al.route
+}
+
+func (al *ArchLoong) WebServer() {
+	if err := al.SetupRouter().Run(":" + strconv.Itoa(al.cfg.Port)); err != nil {
+		log.Fatal(err)
+	}
 }
