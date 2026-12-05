@@ -41,6 +41,15 @@ func main() {
 					return nil
 				},
 			},
+			{
+				Name:    "mirrors",
+				Aliases: []string{"m"},
+				Usage:   "update the mirror list",
+				Action: func(cCtx *cli.Context) error {
+					al.UpdateMirrors()
+					return nil
+				},
+			},
 		},
 	}
 

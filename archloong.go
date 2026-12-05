@@ -18,7 +18,7 @@ import (
 
 const (
 	mirrorsAttr   = "mirrors"
-	mirrorListURL = "https://github.com/loongarchlinux/core/raw/main/pacman-mirrorlist/mirrorlist"
+	mirrorListURL = "https://raw.githubusercontent.com/loongarchlinux/core/main/pacman-mirrorlist/mirrorlist"
 )
 
 type ArchLoong struct {
@@ -69,13 +69,17 @@ func (al *ArchLoong) setMirrors(mirrors []string) {
 
 // loadMirrors merges mirrors discovered by earlier updates into the config.
 func (al *ArchLoong) loadMirrors() {
-	var attr Attr
-	if err := al.db.Where("name = ?", mirrorsAttr).First(&attr).Error; err != nil {
+	var attrs []Attr
+	if err := al.db.Where("name = ?", mirrorsAttr).Limit(1).Find(&attrs).Error; err != nil {
+		log.Printf("load mirrors: %v", err)
+		return
+	}
+	if len(attrs) == 0 {
 		return
 	}
 
 	mirrors := al.GetMirrors()
-	for _, m := range strings.Split(attr.Value, "\n") {
+	for _, m := range strings.Split(attrs[0].Value, "\n") {
 		m = strings.TrimSpace(m)
 		if m != "" && !strlst_contains(mirrors, m) {
 			mirrors = append(mirrors, m)
