@@ -1,13 +1,13 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
 
 	"github.com/BurntSushi/toml"
-	"github.com/yetist/xmppbot/utils"
 )
 
 type Config struct {
@@ -32,16 +32,15 @@ var DefaultConfig = Config{
 	Origins: []string{
 		"https://loongarchlinux.org",
 	},
-	RepoDir: utils.ExpandUser("~/.cache/archloong"),
-	Sqlite:  utils.ExpandUser("~/.cache/archloong.db"),
+	RepoDir: expandUser("~/.cache/archloong"),
+	Sqlite:  expandUser("~/.cache/archloong.db"),
 	Port:    8080,
 	Mode:    "debug",
 }
 
 func selfConfigDir() string {
-	if dir, err := utils.GetExecDir(); err != nil || strings.HasSuffix(dir, "_obj/exe") {
-		wd, _ := os.Getwd()
-		return wd
+	if dir, err := execDir(); err != nil || strings.HasSuffix(dir, "_obj/exe") {
+		return cwdDir()
 	} else {
 		return dir
 	}
@@ -49,7 +48,7 @@ func selfConfigDir() string {
 
 func userConfigDir(name, version string) (pth string) {
 	if pth = os.Getenv("XDG_CONFIG_HOME"); pth == "" {
-		pth = utils.ExpandUser("~/.config")
+		pth = expandUser("~/.config")
 	}
 
 	if name != "" {
@@ -67,7 +66,7 @@ func sysConfigDir(name, version string) (pth string) {
 	if pth = os.Getenv("XDG_CONFIG_DIRS"); pth == "" {
 		pth = "/etc/xdg"
 	} else {
-		pth = utils.ExpandUser(filepath.SplitList(pth)[0])
+		pth = expandUser(filepath.SplitList(pth)[0])
 	}
 	if name != "" {
 		pth = filepath.Join(pth, name)
@@ -82,34 +81,27 @@ func sysConfigDir(name, version string) (pth string) {
 func LoadConfig(name, version, cfgname string) (*Config, error) {
 	config := DefaultConfig
 
-	sysconf := path.Join(sysConfigDir(name, version), cfgname)
-	userconf := path.Join(userConfigDir(name, version), cfgname)
-	selfconf := path.Join(selfConfigDir(), cfgname)
-	cwdconf := path.Join(utils.CwdDir(), cfgname)
-	defer func() {
-		config.AppName = name
-		config.AppVersion = version
-		config.AppConfig = cfgname
-	}()
-
-	if utils.IsFile(cwdconf) {
-		if _, err := toml.DecodeFile(cwdconf, &config); err != nil {
-			print(err)
-		}
-	} else if utils.IsFile(selfconf) {
-		if _, err := toml.DecodeFile(selfconf, &config); err != nil {
-			print(err)
-		}
-	} else if utils.IsFile(userconf) {
-		if _, err := toml.DecodeFile(userconf, &config); err != nil {
-			print(err)
-		}
-	} else if utils.IsFile(sysconf) {
-		if _, err := toml.DecodeFile(sysconf, &config); err != nil {
-			print(err)
-		}
+	candidates := []string{
+		path.Join(cwdDir(), cfgname),
+		path.Join(selfConfigDir(), cfgname),
+		path.Join(userConfigDir(name, version), cfgname),
+		path.Join(sysConfigDir(name, version), cfgname),
 	}
-	config.RepoDir = utils.ExpandUser(config.RepoDir)
-	config.Sqlite = utils.ExpandUser(config.Sqlite)
+
+	for _, cfg := range candidates {
+		if !isFile(cfg) {
+			continue
+		}
+		if _, err := toml.DecodeFile(cfg, &config); err != nil {
+			return nil, fmt.Errorf("load %s: %w", cfg, err)
+		}
+		break
+	}
+
+	config.AppName = name
+	config.AppVersion = version
+	config.AppConfig = cfgname
+	config.RepoDir = expandUser(config.RepoDir)
+	config.Sqlite = expandUser(config.Sqlite)
 	return &config, nil
 }

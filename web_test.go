@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -354,6 +356,45 @@ func TestPackageInsertWithIDs(t *testing.T) {
 	}
 	if resp["pkgbase"] != "acl" || resp["repo"] != "core" || resp["arch"] != "loong64" {
 		t.Errorf("unexpected package: %v", resp)
+	}
+}
+
+func TestHeadEndpoints(t *testing.T) {
+	al := newTestArchLoong(t)
+	seedTestPackage(t, al)
+	router := al.SetupRouter()
+
+	for _, target := range []string{
+		"/api/v1/mirrorlist/",
+		"/api/v1/packages/",
+		"/api/v1/package/?id=1",
+	} {
+		req := httptest.NewRequest(http.MethodHead, target, nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Errorf("HEAD %s: status = %d, want 200", target, w.Code)
+		}
+	}
+}
+
+func TestLoadConfigError(t *testing.T) {
+	dir := t.TempDir()
+	old, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(old)
+
+	const name = "archloong-test.toml"
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("mirrors = [broken"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig("test", "0.1", name); err == nil {
+		t.Error("LoadConfig should fail on malformed TOML")
 	}
 }
 

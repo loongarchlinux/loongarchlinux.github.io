@@ -11,7 +11,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-co-op/gocron"
-	"github.com/yetist/xmppbot/utils"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
@@ -48,10 +47,6 @@ func NewArchLoong(cfg *Config) *ArchLoong {
 	al.loadMirrors()
 
 	return al
-}
-
-func (al *ArchLoong) GetConfig() *Config {
-	return al.cfg
 }
 
 // GetMirrors returns a copy of the configured mirrors, safe for concurrent use.
@@ -113,7 +108,7 @@ func (al *ArchLoong) getURLString(path string) string {
 
 func (al *ArchLoong) fetchFile(rpath, lpath string) bool {
 	ldir := filepath.Dir(lpath)
-	if !utils.IsDir(ldir) {
+	if !isDir(ldir) {
 		if err := os.MkdirAll(ldir, os.ModePerm); err != nil {
 			return false
 		}

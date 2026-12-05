@@ -509,13 +509,19 @@ func (al *ArchLoong) SetupRouter() *gin.Engine {
 	al.route.Use(ArchLoongMiddleware(al))
 
 	v1 := al.route.Group("/api/v1")
-	{
-		v1.GET("/mirrorlist/", MirrorList)
-		v1.GET("/version/", Version)
-		v1.GET("/packages/", PackageList)
-		v1.GET("/package/", OnePackage)
-		v1.GET("/package/files/", OnePackageFiles)
-		v1.GET("/:repo/:arch/:name/download/", PackageDownload)
+	routes := []struct {
+		path    string
+		handler gin.HandlerFunc
+	}{
+		{"/mirrorlist/", MirrorList},
+		{"/version/", Version},
+		{"/packages/", PackageList},
+		{"/package/", OnePackage},
+		{"/package/files/", OnePackageFiles},
+		{"/:repo/:arch/:name/download/", PackageDownload},
+	}
+	for _, r := range routes {
+		v1.Match([]string{http.MethodGet, http.MethodHead}, r.path, r.handler)
 	}
 	return al.route
 }

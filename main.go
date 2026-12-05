@@ -13,13 +13,11 @@ const (
 	AppConfig  = "archloong.toml"
 )
 
-var cfg *Config
-
-func init() {
-	cfg, _ = LoadConfig(AppName, AppVersion, AppConfig)
-}
-
 func main() {
+	cfg, err := LoadConfig(AppName, AppVersion, AppConfig)
+	if err != nil {
+		log.Fatal(err)
+	}
 	al := NewArchLoong(cfg)
 	app := &cli.App{
 		Commands: []*cli.Command{

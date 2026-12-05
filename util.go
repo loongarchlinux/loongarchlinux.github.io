@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +14,36 @@ import (
 )
 
 var httpClient = &http.Client{Timeout: 15 * time.Second}
+
+func expandUser(path string) string {
+	if home, err := os.UserHomeDir(); err == nil {
+		return strings.ReplaceAll(path, "~", home)
+	}
+	return path
+}
+
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+func execDir() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Dir(exe), nil
+}
+
+func cwdDir() string {
+	wd, _ := os.Getwd()
+	return wd
+}
 
 func str2int64(str string) int64 {
 	s := strings.TrimSpace(str)
@@ -52,14 +84,6 @@ func dep2str_list(deps []alpm.Depend) []string {
 		} else {
 			slice = append(slice, v.Name)
 		}
-	}
-	return slice
-}
-
-func file2str_list(files []alpm.File) []string {
-	slice := []string{}
-	for _, v := range files {
-		slice = append(slice, v.Name)
 	}
 	return slice
 }
