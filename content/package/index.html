@@ -72,10 +72,10 @@ type = "package"
 			</div>
 
 			<div id="pkgreqs" class="listing">
-				<h3 title="Packages that requires">
-					Required By (x)</h3>
+				<h3 id="h3_reqs_count" title="Packages that require this package">
+					Required By (0)</h3>
 				<ul id="pkgreqslist">
-					<li>No data here.</li>
+					<li>Loading…</li>
 
 				</ul>
 			</div>
@@ -121,6 +121,7 @@ type = "package"
 				ajaxifyFiles();
 				showpackager(result);
 				showdeps(result);
+				showreqs(result);
 			}
 		});
 	});

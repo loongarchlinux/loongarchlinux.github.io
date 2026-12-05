@@ -60,6 +60,68 @@
 			});
 		}
 
+		function showreqs(result) {
+			var reqs = result.requiredby;
+			var $list = $('#pkgreqslist').empty();
+
+			if (!Array.isArray(reqs)) {
+				$('#h3_reqs_count').text("Required By (0)");
+				$list.append($('<li>').text("No data available."));
+				return;
+			}
+
+			$('#h3_reqs_count').text("Required By (" + reqs.length + ")");
+			if (reqs.length === 0) {
+				$list.append($('<li>').text("No packages require this package."));
+				return;
+			}
+
+			var shown = 0;
+			var step = 100;
+			function renderMore() {
+				var end = Math.min(shown + step, reqs.length);
+				for (var i = shown; i < end; i++) {
+					var pkg = reqs[i];
+					var href = "/package/?repo=" + encodeURIComponent(pkg.repo) +
+						"&arch=" + encodeURIComponent(pkg.arch) +
+						"&name=" + encodeURIComponent(pkg.pkgname);
+					var $li = $('<li>');
+					$li.append($('<a>')
+						.attr('href', href)
+						.attr('title', pkg.repo + '/' + pkg.arch)
+						.text(pkg.pkgname));
+
+					if (pkg.depname && pkg.depname !== result.pkgname) {
+						$li.append($('<span class="virtual-dep">').text(" (requires " + pkg.depname + ")"));
+					}
+					if (pkg.repo && /-testing$/.test(pkg.repo)) {
+						$li.append($('<span class="testing-dep">').text(" (testing)"));
+					}
+					if (pkg.deptype === 'O') {
+						$li.append($('<span class="opt-dep">').text(" (optional)"));
+					} else if (pkg.deptype === 'M') {
+						$li.append($('<span class="make-dep">').text(" (make)"));
+					} else if (pkg.deptype === 'C') {
+						$li.append($('<span class="check-dep">').text(" (check)"));
+					}
+					$list.append($li);
+				}
+				shown = end;
+				$('#pkgreqs-more').remove();
+				if (shown < reqs.length) {
+					var $p = $('<p>').attr('id', 'pkgreqs-more');
+					var $a = $('<a href="#">').text("Show More… (" + (reqs.length - shown) + " remaining)");
+					$a.on('click', function(event) {
+						event.preventDefault();
+						renderMore();
+					});
+					$p.append($a);
+					$list.after($p);
+				}
+			}
+			renderMore();
+		}
+
 		function collapseDependsList(list) {
 			// Hide everything past a given limit. Don't do anything if we don't have
 			// enough items, or the link already exists.
