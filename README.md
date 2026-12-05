@@ -27,9 +27,16 @@ cp archloong.example.toml archloong.toml
 ./archloong server
 ```
 
-The configuration is looked up as `archloong.toml` in the current directory,
-the executable directory, the user config directory and the system config
-directory, in that order.
+`archloong.toml` is looked up in this order:
+
+1. the current directory
+2. the executable directory
+3. `$XDG_CONFIG_HOME/archloong/archloong.toml` (usually `~/.config/archloong/`)
+4. `$XDG_CONFIG_HOME/archloong/0.1/archloong.toml` (legacy path)
+5. `/etc/archloong/archloong.toml`
+6. `/etc/xdg/archloong/0.1/archloong.toml` (legacy path)
+
+For a system service, keep the configuration in `/etc/archloong/archloong.toml`.
 
 ## Commands
 

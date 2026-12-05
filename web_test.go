@@ -382,6 +382,18 @@ func TestHeadEndpoints(t *testing.T) {
 	}
 }
 
+func TestConfigDirs(t *testing.T) {
+	if got := sysConfigDir("archloong"); got != "/etc/archloong" {
+		t.Errorf("sysConfigDir = %q, want /etc/archloong", got)
+	}
+	if got := legacySysConfigDir("archloong", "0.1"); got != "/etc/xdg/archloong/0.1" {
+		t.Errorf("legacySysConfigDir = %q", got)
+	}
+	if got := userConfigDir("archloong"); !strings.HasSuffix(got, "/archloong") {
+		t.Errorf("userConfigDir = %q, want .../archloong", got)
+	}
+}
+
 func TestLoadConfigError(t *testing.T) {
 	dir := t.TempDir()
 	old, err := os.Getwd()

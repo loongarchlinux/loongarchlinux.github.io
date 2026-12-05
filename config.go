@@ -46,36 +46,22 @@ func selfConfigDir() string {
 	}
 }
 
-func userConfigDir(name, version string) (pth string) {
-	if pth = os.Getenv("XDG_CONFIG_HOME"); pth == "" {
-		pth = expandUser("~/.config")
+func userConfigDir(name string) string {
+	base := os.Getenv("XDG_CONFIG_HOME")
+	if base == "" {
+		base = expandUser("~/.config")
 	}
-
-	if name != "" {
-		pth = filepath.Join(pth, name)
-	}
-
-	if version != "" {
-		pth = filepath.Join(pth, version)
-	}
-
-	return pth
+	return filepath.Join(base, name)
 }
 
-func sysConfigDir(name, version string) (pth string) {
-	if pth = os.Getenv("XDG_CONFIG_DIRS"); pth == "" {
-		pth = "/etc/xdg"
-	} else {
-		pth = expandUser(filepath.SplitList(pth)[0])
-	}
-	if name != "" {
-		pth = filepath.Join(pth, name)
-	}
+func sysConfigDir(name string) string {
+	return filepath.Join("/etc", name)
+}
 
-	if version != "" {
-		pth = filepath.Join(pth, version)
-	}
-	return pth
+// legacySysConfigDir keeps the old XDG-style path working for existing
+// installations that have not moved their configuration to /etc yet.
+func legacySysConfigDir(name, version string) string {
+	return filepath.Join("/etc/xdg", name, version)
 }
 
 func LoadConfig(name, version, cfgname string) (*Config, error) {
@@ -84,8 +70,10 @@ func LoadConfig(name, version, cfgname string) (*Config, error) {
 	candidates := []string{
 		path.Join(cwdDir(), cfgname),
 		path.Join(selfConfigDir(), cfgname),
-		path.Join(userConfigDir(name, version), cfgname),
-		path.Join(sysConfigDir(name, version), cfgname),
+		path.Join(userConfigDir(name), cfgname),
+		path.Join(userConfigDir(name), version, cfgname),
+		path.Join(sysConfigDir(name), cfgname),
+		path.Join(legacySysConfigDir(name, version), cfgname),
 	}
 
 	for _, cfg := range candidates {
