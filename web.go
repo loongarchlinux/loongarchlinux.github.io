@@ -246,6 +246,7 @@ func OnePackage(c *gin.Context) {
 		"optdepends":      pkg.OptDepends,
 		"makedepends":     pkg.MakeDepends,
 		"checkdepends":    pkg.CheckDepends,
+		"requiredby":      al.requiredBy(&pkg),
 	})
 }
 

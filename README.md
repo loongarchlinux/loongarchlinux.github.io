@@ -53,7 +53,9 @@ All endpoints are under `/api/v1`:
 - `GET /mirrorlist/` – mirror list (text; JSON with `Accept: application/json`)
 - `GET /version/` – latest ISO/livecd release information
 - `GET /packages/` – package search and pagination (`q`, `repo`, `arch`, `page`, `sort`)
-- `GET /package/` – one package by `id` or `repo`/`arch`/`name`
+- `GET /package/` – one package by `id` or `repo`/`arch`/`name`; the response
+  includes `requiredby`, computed from all dependency types and provided names,
+  filtered to the package architecture plus `any` (similar to archweb)
 - `GET /package/files/` – file list of one package
 - `GET /:repo/:arch/:name/download/` – redirect to a package mirror
 

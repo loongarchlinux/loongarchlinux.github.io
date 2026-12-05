@@ -28,7 +28,7 @@ func newTestArchLoong(t *testing.T) *ArchLoong {
 	if err != nil {
 		t.Fatalf("open test database: %v", err)
 	}
-	if err := db.AutoMigrate(&Attr{}, &Repo{}, &Arch{}, &Base{}, &Package{}, &FileCache{}); err != nil {
+	if err := db.AutoMigrate(&Attr{}, &Repo{}, &Arch{}, &Base{}, &Package{}, &FileCache{}, &PackageDep{}); err != nil {
 		t.Fatalf("migrate test database: %v", err)
 	}
 

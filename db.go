@@ -129,6 +129,9 @@ func (al *ArchLoong) DBUpdate() bool {
 		if err := tx.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&FileCache{}).Error; err != nil {
 			return err
 		}
+		if err := tx.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&PackageDep{}).Error; err != nil {
+			return err
+		}
 
 		if err := UpdatePackages(al, tx, downloaded); err != nil {
 			return err
@@ -297,6 +300,9 @@ func UpdatePackages(al *ArchLoong, tx *gorm.DB, selected []string) error {
 			}
 			if err := tx.Create(&p).Error; err != nil {
 				return fmt.Errorf("insert package %q: %w", e.Name, err)
+			}
+			if err := al.addPackageDeps(tx, p.ID, e); err != nil {
+				return fmt.Errorf("insert dependencies for %q: %w", e.Name, err)
 			}
 		}
 	}

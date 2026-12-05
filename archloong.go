@@ -55,11 +55,13 @@ func NewArchLoong(cfg *Config) *ArchLoong {
 	db.AutoMigrate(&Base{})
 	db.AutoMigrate(&Package{})
 	db.AutoMigrate(&FileCache{})
+	db.AutoMigrate(&PackageDep{})
 	al.db = db
 	al.filesCache = newPackageFilesCache(filesCacheMaxBytes, filesCacheMaxItems)
 	al.setMirrors(cfg.Mirrors)
 	al.loadMirrors()
 	al.loadDataVersion()
+	al.rebuildDepsIfNeeded()
 
 	return al
 }
