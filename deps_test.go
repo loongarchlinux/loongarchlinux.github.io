@@ -24,26 +24,28 @@ func TestDepName(t *testing.T) {
 
 func TestDependencyRows(t *testing.T) {
 	rows := dependencyRows(7,
-		Strlist{"foo>=1", "foo", ""},
+		Strlist{"foo>=1", "foo"},
 		Strlist{"foo: optional"},
 		Strlist{"make"},
 		Strlist{"check"})
 
 	want := []struct {
-		name    string
-		depType string
+		name, op, version, depType string
 	}{
-		{"foo", "D"},
-		{"foo", "O"},
-		{"make", "M"},
-		{"check", "C"},
+		{"foo", ">=", "1", "D"},
+		{"foo", "", "", "O"},
+		{"make", "", "", "M"},
+		{"check", "", "", "C"},
 	}
 	if len(rows) != len(want) {
 		t.Fatalf("rows = %+v, want %d entries", rows, len(want))
 	}
 	for i := range want {
-		if rows[i].DepName != want[i].name || rows[i].DepType != want[i].depType || rows[i].PackageID != 7 {
-			t.Errorf("row %d = %+v, want %s/%s", i, rows[i], want[i].name, want[i].depType)
+		row := rows[i]
+		if row.DepName != want[i].name || row.DepOp != want[i].op ||
+			row.DepVersion != want[i].version || row.DepType != want[i].depType ||
+			row.PackageID != 7 {
+			t.Errorf("row %d = %+v, want %+v", i, row, want[i])
 		}
 	}
 }
@@ -85,10 +87,17 @@ func TestRequiredBy(t *testing.T) {
 		return p
 	}
 
-	lib := mk("libfoo", arches["loong64"], nil, nil, nil, nil, Strlist{"sh=1.0"})
+	lib := mk("libfoo", arches["loong64"], nil, nil, nil, nil, Strlist{"sh=2.0"})
 	lib.Arch = arches["loong64"]
+	lib.Repo = repo
+	lib.Version = "2.0-1"
+	if err := al.db.Save(lib).Error; err != nil {
+		t.Fatal(err)
+	}
 	mk("app", arches["loong64"], Strlist{"libfoo>=1.0"}, nil, nil, nil, nil)
-	mk("sh-user", arches["loong64"], Strlist{"sh"}, nil, nil, nil, nil)
+	mk("old-app", arches["loong64"], Strlist{"libfoo>=3.0"}, nil, nil, nil, nil)
+	mk("sh-user", arches["loong64"], Strlist{"sh>=1.5"}, nil, nil, nil, nil)
+	mk("sh-old", arches["loong64"], Strlist{"sh>=3.0"}, nil, nil, nil, nil)
 	mk("any-user", arches["any"], Strlist{"libfoo"}, nil, nil, nil, nil)
 	mk("otherarch", arches["x86_64"], Strlist{"libfoo"}, nil, nil, nil, nil)
 	mk("opt-user", arches["loong64"], nil, Strlist{"libfoo"}, nil, nil, nil)
@@ -124,6 +133,33 @@ func TestRequiredBy(t *testing.T) {
 	}
 	if refs[0].Arch != "any" || refs[1].Arch != "loong64" {
 		t.Errorf("unexpected architectures: %+v", refs[:2])
+	}
+}
+
+func TestTrimRequiredBy(t *testing.T) {
+	refs := []PackageRef{
+		{Name: "app", Repo: "core"},
+		{Name: "app", Repo: "core-testing"},
+		{Name: "other", Repo: "extra"},
+	}
+
+	stable := trimRequiredBy(refs, false)
+	if len(stable) != 2 {
+		t.Fatalf("stable trim = %+v, want 2 entries", stable)
+	}
+	if stable[0].Name != "app" || stable[0].Repo != "core" {
+		t.Errorf("stable trim kept %+v", stable[0])
+	}
+	if stable[1].Name != "other" {
+		t.Errorf("stable trim lost other: %+v", stable)
+	}
+
+	testing := trimRequiredBy(refs, true)
+	if len(testing) != 2 {
+		t.Fatalf("testing trim = %+v, want 2 entries", testing)
+	}
+	if testing[0].Name != "app" || testing[0].Repo != "core-testing" {
+		t.Errorf("testing trim kept %+v", testing[0])
 	}
 }
 

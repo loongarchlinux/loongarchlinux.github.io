@@ -136,6 +136,9 @@ func (al *ArchLoong) DBUpdate() bool {
 		if err := UpdatePackages(al, tx, downloaded); err != nil {
 			return err
 		}
+		if err := setDepIndexVersion(tx); err != nil {
+			return err
+		}
 
 		// update lastsync
 		var lastsync Attr

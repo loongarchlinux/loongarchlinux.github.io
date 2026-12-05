@@ -55,7 +55,8 @@ All endpoints are under `/api/v1`:
 - `GET /packages/` – package search and pagination (`q`, `repo`, `arch`, `page`, `sort`)
 - `GET /package/` – one package by `id` or `repo`/`arch`/`name`; the response
   includes `requiredby`, computed from all dependency types and provided names,
-  filtered to the package architecture plus `any` (similar to archweb)
+  filtered by package architecture, version constraints (pacman `vercmp`) and
+  duplicate testing entries, similar to archweb
 - `GET /package/files/` – file list of one package
 - `GET /:repo/:arch/:name/download/` – redirect to a package mirror
 
