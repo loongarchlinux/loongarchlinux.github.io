@@ -1,5 +1,5 @@
 {{- $pageNumber := "" -}}
-{{- if .IsNode -}}
+{{- if in (slice "home" "section" "taxonomy" "term") .Kind -}}
   {{- if gt .Paginator.PageNumber 1 -}}
     {{- $pageNumber = printf " %s" (i18n "pagination_title" .Paginator) -}}
   {{- end -}}

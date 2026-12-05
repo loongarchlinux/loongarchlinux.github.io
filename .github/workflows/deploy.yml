@@ -4,32 +4,34 @@ on:
   push:
     branches:
       - main
-    paths:
-      - "!.github/docker/Dockerfile"
-      - "!.github/workflows/docker-images.yml"
+    paths-ignore:
+      - ".github/docker/Dockerfile"
+      - ".github/workflows/docker-images.yml"
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Check out main
-        uses: actions/checkout@v2
+        uses: actions/checkout@v7
         with:
           fetch-depth: 1
           submodules: true
 
       - name: Setup Hugo
-        uses: peaceiris/actions-hugo@v2
+        uses: peaceiris/actions-hugo@v3
         with:
-          hugo-version: "0.145.0"
+          hugo-version: "0.171.0"
           # extended: true
 
       - name: Build
         run: hugo --minify --cleanDestinationDir
 
       - name: Deploy
-        uses: peaceiris/actions-gh-pages@v3
+        uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           allow_empty_commit: true

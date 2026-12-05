@@ -1,5 +1,6 @@
 baseURL = "https://loongarchlinux.org/"
-languageCode = "zh-cn"
+locale = "zh-cn"
+defaultContentLanguage = "zh-cn"
 title = "Loong Arch Linux"
 #theme = "arch"
 theme = "loongarchlinux"
@@ -10,7 +11,6 @@ dateFormat = "2006年01月02日"
 
 hasCJKLanguage = true
 pagination.pagerSize = 5
-lang="zh-cn"
 
 [archive]
   dateFormat = "01-02"
@@ -131,3 +131,7 @@ unsafe= true
   URL = "https://areweloongyet.com"
   Title = "咱龙了吗？"
   weight = 6
+
+# 允许 content 目录下的 .html 内容文件（Hugo 0.162.0+ 默认禁止 text/html）
+[security]
+  allowContent = ['.*']

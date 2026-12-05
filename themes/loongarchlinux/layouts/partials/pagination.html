@@ -1,3 +1,70 @@
 <p class="news-nav">
-{{- template "_internal/pagination.html" . -}}
+{{- $pag := .Paginator -}}
+{{- if gt $pag.TotalPages 1 -}}
+<ul class="pagination pagination-default">
+  {{- $currentPageNumber := $pag.PageNumber }}
+  {{- with $pag.First }}
+    {{- if ne $currentPageNumber .PageNumber }}
+  <li class="page-item">
+    <a href="{{ .URL }}" aria-label="First" class="page-link" role="button"><span aria-hidden="true">&laquo;&laquo;</span></a>
+  </li>
+    {{- else }}
+  <li class="page-item disabled">
+    <a aria-disabled="true" aria-label="First" class="page-link" role="button" tabindex="-1"><span aria-hidden="true">&laquo;&laquo;</span></a>
+  </li>
+    {{- end }}
+  {{- end }}
+
+  {{- with $pag.Prev }}
+  <li class="page-item">
+    <a href="{{ .URL }}" aria-label="Previous" class="page-link" role="button"><span aria-hidden="true">&laquo;</span></a>
+  </li>
+  {{- else }}
+  <li class="page-item disabled">
+    <a aria-disabled="true" aria-label="Previous" class="page-link" role="button" tabindex="-1"><span aria-hidden="true">&laquo;</span></a>
+  </li>
+  {{- end }}
+
+  {{- $slots := 5 }}
+  {{- $start := math.Max 1 (sub $pag.PageNumber (math.Floor (div $slots 2))) }}
+  {{- $end := math.Min $pag.TotalPages (sub (add $start $slots) 1) }}
+  {{- if lt (add (sub $end $start) 1) $slots }}
+    {{- $start = math.Max 1 (add (sub $end $slots) 1) }}
+  {{- end }}
+
+  {{- range $k := seq $start $end }}
+    {{- if eq $pag.PageNumber $k }}
+  <li class="page-item active">
+    <a aria-current="page" aria-label="Page {{ $k }}" class="page-link" role="button">{{ $k }}</a>
+  </li>
+    {{- else }}
+  <li class="page-item">
+    <a href="{{ (index $pag.Pagers (sub $k 1)).URL }}" aria-label="Page {{ $k }}" class="page-link" role="button">{{ $k }}</a>
+  </li>
+    {{- end }}
+  {{- end }}
+
+  {{- with $pag.Next }}
+  <li class="page-item">
+    <a href="{{ .URL }}" aria-label="Next" class="page-link" role="button"><span aria-hidden="true">&raquo;</span></a>
+  </li>
+  {{- else }}
+  <li class="page-item disabled">
+    <a aria-disabled="true" aria-label="Next" class="page-link" role="button" tabindex="-1"><span aria-hidden="true">&raquo;</span></a>
+  </li>
+  {{- end }}
+
+  {{- with $pag.Last }}
+    {{- if ne $currentPageNumber .PageNumber }}
+  <li class="page-item">
+    <a href="{{ .URL }}" aria-label="Last" class="page-link" role="button"><span aria-hidden="true">&raquo;&raquo;</span></a>
+  </li>
+    {{- else }}
+  <li class="page-item disabled">
+    <a aria-disabled="true" aria-label="Last" class="page-link" role="button" tabindex="-1"><span aria-hidden="true">&raquo;&raquo;</span></a>
+  </li>
+    {{- end }}
+  {{- end }}
+</ul>
+{{- end -}}
 </p>
