@@ -2,9 +2,11 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -14,11 +16,17 @@ import (
 	"gorm.io/gorm"
 )
 
+const (
+	mirrorsAttr   = "mirrors"
+	mirrorListURL = "https://github.com/loongarchlinux/core/raw/main/pacman-mirrorlist/mirrorlist"
+)
+
 type ArchLoong struct {
-	cfg   *Config
-	cron  *gocron.Scheduler
-	route *gin.Engine
-	db    *gorm.DB
+	cfg      *Config
+	cron     *gocron.Scheduler
+	route    *gin.Engine
+	db       *gorm.DB
+	mirrorMu sync.RWMutex
 }
 
 func NewArchLoong(cfg *Config) *ArchLoong {
@@ -37,6 +45,7 @@ func NewArchLoong(cfg *Config) *ArchLoong {
 	db.AutoMigrate(&Package{})
 	db.AutoMigrate(&PackageFiles{})
 	al.db = db
+	al.loadMirrors()
 
 	return al
 }
@@ -45,11 +54,46 @@ func (al *ArchLoong) GetConfig() *Config {
 	return al.cfg
 }
 
+// GetMirrors returns a copy of the configured mirrors, safe for concurrent use.
+func (al *ArchLoong) GetMirrors() []string {
+	al.mirrorMu.RLock()
+	defer al.mirrorMu.RUnlock()
+	return append([]string(nil), al.cfg.Mirrors...)
+}
+
+func (al *ArchLoong) setMirrors(mirrors []string) {
+	al.mirrorMu.Lock()
+	al.cfg.Mirrors = append([]string(nil), mirrors...)
+	al.mirrorMu.Unlock()
+}
+
+// loadMirrors merges mirrors discovered by earlier updates into the config.
+func (al *ArchLoong) loadMirrors() {
+	var attr Attr
+	if err := al.db.Where("name = ?", mirrorsAttr).First(&attr).Error; err != nil {
+		return
+	}
+
+	mirrors := al.GetMirrors()
+	for _, m := range strings.Split(attr.Value, "\n") {
+		m = strings.TrimSpace(m)
+		if m != "" && !strlst_contains(mirrors, m) {
+			mirrors = append(mirrors, m)
+		}
+	}
+	al.setMirrors(mirrors)
+}
+
+func (al *ArchLoong) saveMirrors(mirrors []string) error {
+	var attr Attr
+	return al.db.Where(Attr{Name: mirrorsAttr}).Assign(Attr{Value: strings.Join(mirrors, "\n")}).FirstOrCreate(&attr).Error
+}
+
 func (al *ArchLoong) getURLBytes(path string) []byte {
 	var text []byte
 	var err error
 
-	for _, host := range al.cfg.Mirrors {
+	for _, host := range al.GetMirrors() {
 		url := fmt.Sprintf("%s/%s", host, path)
 		if text, err = getURL(url); err == nil {
 			break
@@ -72,6 +116,9 @@ func (al *ArchLoong) fetchFile(rpath, lpath string) bool {
 	}
 
 	bytes := al.getURLBytes(rpath)
+	if len(bytes) == 0 {
+		return false
+	}
 	if err := os.WriteFile(lpath, bytes, 0644); err != nil {
 		return false
 	}
@@ -99,37 +146,51 @@ func (al *ArchLoong) ShouldUpdate() bool {
 	return false
 }
 
-func (al *ArchLoong) UpdateMirrors() {
-	defer func() {
-		if r := recover(); r != nil {
-			fmt.Println("Recovered. Error:\n", r)
+// parseMirrorList extracts "Server = ..." entries from a pacman mirrorlist.
+func parseMirrorList(body []byte, current []string) []string {
+	mirrors := append([]string(nil), current...)
+	for _, line := range strings.Split(string(body), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
 		}
-	}()
-	body, err := getURL("https://github.com/loongarchlinux/core/raw/main/pacman-mirrorlist/mirrorlist")
+		key, value, ok := strings.Cut(line, "=")
+		if !ok || strings.TrimSpace(key) != "Server" {
+			continue
+		}
+		server := strings.TrimSpace(value)
+		if i := strings.Index(server, "$"); i >= 0 {
+			server = server[:i]
+		}
+		server = strings.TrimRight(server, "/")
+		if server == "" || strlst_contains(mirrors, server) {
+			continue
+		}
+		mirrors = append(mirrors, server)
+	}
+	return mirrors
+}
+
+func (al *ArchLoong) UpdateMirrors() {
+	body, err := getURL(mirrorListURL)
 	if err != nil {
-		println("error")
+		log.Printf("update mirrors: %v", err)
 		return
 	}
 
-	lines := strings.Split(string(body), "\n")
-	for _, l := range lines {
-		if strings.Index(l, "Server") == -1 {
-			continue
-		}
-		url := strings.Split(l, "=")[1]
-		server := strings.Split(url, "$")[0]
-		mirror := strings.Trim(server, " /")
-		if !strlst_contains(al.cfg.Mirrors, mirror) {
-			al.cfg.Mirrors = append(al.cfg.Mirrors, mirror)
-		}
+	mirrors := parseMirrorList(body, al.GetMirrors())
+	al.setMirrors(mirrors)
+	if err := al.saveMirrors(mirrors); err != nil {
+		log.Printf("save mirrors: %v", err)
 	}
 }
 
 // 更新数据库
 func (al *ArchLoong) Update() {
 	if al.ShouldUpdate() {
-		al.DBUpdate()
-		al.UpdateMirrors()
+		if al.DBUpdate() {
+			al.UpdateMirrors()
+		}
 	}
 }
 

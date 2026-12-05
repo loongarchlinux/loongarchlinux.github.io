@@ -233,13 +233,13 @@ func TestPackageDownload(t *testing.T) {
 		t.Errorf("missing package: status = %d, want 404 (body: %s)", w.Code, w.Body.String())
 	}
 
-	al.cfg.Mirrors = nil
+	al.setMirrors(nil)
 	w = get(t, router, "/api/v1/extra/loong64/acl/download/", nil)
 	if w.Code != http.StatusServiceUnavailable {
 		t.Errorf("no mirrors: status = %d, want 503 (body: %s)", w.Code, w.Body.String())
 	}
 
-	al.cfg.Mirrors = []string{"https://mirror.example/loongarch/archlinux"}
+	al.setMirrors([]string{"https://mirror.example/loongarch/archlinux"})
 	w = get(t, router, "/api/v1/extra/loong64/acl/download/", nil)
 	if w.Code != http.StatusFound {
 		t.Fatalf("download: status = %d, want 302 (body: %s)", w.Code, w.Body.String())
@@ -320,6 +320,43 @@ func TestPackageListSearch(t *testing.T) {
 	}
 }
 
+func TestPackageInsertWithIDs(t *testing.T) {
+	al := newTestArchLoong(t)
+
+	repo := Repo{Name: "core"}
+	arch := Arch{Name: "loong64"}
+	base := Base{Name: "acl"}
+	for _, v := range []interface{}{&repo, &arch, &base} {
+		if err := al.db.Create(v).Error; err != nil {
+			t.Fatalf("create fixture: %v", err)
+		}
+	}
+
+	pkg := Package{
+		Name:     "acl",
+		RepoID:   int(repo.ID),
+		ArchID:   int(arch.ID),
+		BaseID:   int(base.ID),
+		Version:  "2.4.0-1",
+		FileName: "acl-2.4.0-1-loong64.pkg.tar.zst",
+	}
+	if err := al.db.Create(&pkg).Error; err != nil {
+		t.Fatalf("insert package with ids only: %v", err)
+	}
+
+	w := get(t, al.SetupRouter(), "/api/v1/package/?repo=core&arch=loong64&name=acl", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body: %s)", w.Code, w.Body.String())
+	}
+	var resp map[string]interface{}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode JSON: %v", err)
+	}
+	if resp["pkgbase"] != "acl" || resp["repo"] != "core" || resp["arch"] != "loong64" {
+		t.Errorf("unexpected package: %v", resp)
+	}
+}
+
 func TestVersionEmptyUpstream(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/iso/latest/arch/version.yaml" {
@@ -331,7 +368,7 @@ func TestVersionEmptyUpstream(t *testing.T) {
 	defer upstream.Close()
 
 	al := newTestArchLoong(t)
-	al.cfg.Mirrors = []string{upstream.URL}
+	al.setMirrors([]string{upstream.URL})
 	router := al.SetupRouter()
 
 	w := get(t, router, "/api/v1/version/", nil)
@@ -347,7 +384,7 @@ func TestVersionOK(t *testing.T) {
 	defer upstream.Close()
 
 	al := newTestArchLoong(t)
-	al.cfg.Mirrors = []string{upstream.URL}
+	al.setMirrors([]string{upstream.URL})
 	router := al.SetupRouter()
 
 	w := get(t, router, "/api/v1/version/", nil)

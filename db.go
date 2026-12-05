@@ -93,61 +93,95 @@ var (
 )
 
 func (al *ArchLoong) DBUpdate() bool {
-
-	for _, r := range repos {
-		al.db.FirstOrCreate(&Repo{}, Repo{Name: r})
+	downloaded, err := DownloadRepos(al)
+	if err != nil {
+		fmt.Printf("download repositories failed: %s\n", err)
+		return false
+	}
+	if len(downloaded) == 0 {
+		fmt.Println("no repositories downloaded, keeping the current database")
+		return false
 	}
 
-	for _, a := range archs {
-		al.db.FirstOrCreate(&Arch{}, Arch{Name: a})
-	}
-
-	// 永久清空表
-	//al.db.Session(&gorm.Session{AllowGlobalUpdate: true}).Unscoped().Delete(&Base{})
-	//al.db.Session(&gorm.Session{AllowGlobalUpdate: true}).Unscoped().Delete(&Package{})
-	al.db.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&Base{})
-	al.db.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&Package{})
-
-	UpdatePackages(al)
-
-	// update lastsync
 	remote := al.getLastUpdate()
-	str_sync := strconv.FormatInt(remote.Unix(), 10)
+	strSync := strconv.FormatInt(remote.Unix(), 10)
 
-	lastsync := Attr{
-		Name:  "lastsync",
-		Value: str_sync,
-	}
+	err = al.db.Transaction(func(tx *gorm.DB) error {
+		for _, r := range repos {
+			if err := tx.FirstOrCreate(&Repo{}, Repo{Name: r}).Error; err != nil {
+				return err
+			}
+		}
 
-	result := al.db.First(&lastsync)
-	if errors.Is(result.Error, gorm.ErrRecordNotFound) {
-		al.db.Create(&lastsync)
-	} else {
-		al.db.Save(&lastsync)
+		for _, a := range archs {
+			if err := tx.FirstOrCreate(&Arch{}, Arch{Name: a}).Error; err != nil {
+				return err
+			}
+		}
+
+		// 清空表，失败时整个事务回滚
+		if err := tx.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&Base{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&Package{}).Error; err != nil {
+			return err
+		}
+
+		if err := UpdatePackages(al, tx, downloaded); err != nil {
+			return err
+		}
+
+		// update lastsync
+		var lastsync Attr
+		if err := tx.Where("name = ?", "lastsync").First(&lastsync).Error; err != nil {
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+			lastsync = Attr{Name: "lastsync", Value: strSync}
+			return tx.Create(&lastsync).Error
+		}
+		lastsync.Value = strSync
+		return tx.Save(&lastsync).Error
+	})
+	if err != nil {
+		fmt.Printf("database update failed: %s\n", err)
+		return false
 	}
 
 	return true
 }
 
-func DownloadRepos(al *ArchLoong) {
+// DownloadRepos downloads the sync databases and returns the ones that are
+// available for parsing. Optional repositories (laur) are skipped when a
+// mirror does not provide them.
+func DownloadRepos(al *ArchLoong) ([]string, error) {
 	sync_dir := filepath.Join(al.cfg.RepoDir, "sync")
+	var downloaded []string
 
 	for _, r := range repos {
-		rpath := fmt.Sprintf("/%s/os/loong64/%s.db", r, r)
-		lpath := fmt.Sprintf("%s/%s.db", sync_dir, r)
-		fmt.Printf("download %s to %s\n", rpath, lpath)
-		if !al.fetchFile(rpath, lpath) {
-			fmt.Printf("fetch %s failes", rpath)
+		optional := strings.HasPrefix(r, "laur")
+		ok := true
+		for _, ext := range []string{".db", ".files"} {
+			rpath := fmt.Sprintf("/%s/os/loong64/%s%s", r, r, ext)
+			lpath := filepath.Join(sync_dir, r+ext)
+			fmt.Printf("download %s to %s\n", rpath, lpath)
+			if !al.fetchFile(rpath, lpath) {
+				ok = false
+				break
+			}
 		}
 
-		rpath = fmt.Sprintf("/%s/os/loong64/%s.files", r, r)
-		lpath = fmt.Sprintf("%s/%s.files", sync_dir, r)
-		fmt.Printf("download %s to %s\n", rpath, lpath)
-
-		if !al.fetchFile(rpath, lpath) {
-			fmt.Printf("fetch %s failes", rpath)
+		if !ok {
+			if optional {
+				fmt.Printf("skip optional repository %s\n", r)
+				continue
+			}
+			return nil, fmt.Errorf("failed to download repository %s", r)
 		}
+		downloaded = append(downloaded, r)
 	}
+
+	return downloaded, nil
 }
 
 func (al *ArchLoong) getPkgFiles(repo, pkg string) ([]string, error) {
@@ -193,30 +227,38 @@ func (al *ArchLoong) getPkgFiles(repo, pkg string) ([]string, error) {
 	return files, nil
 }
 
-func UpdatePackages(al *ArchLoong) {
-	DownloadRepos(al)
+func UpdatePackages(al *ArchLoong, tx *gorm.DB, selected []string) error {
 	h, er := alpm.Initialize("/", al.cfg.RepoDir)
 	if er != nil {
-		fmt.Println(er)
-		return
+		return fmt.Errorf("initialize alpm: %w", er)
 	}
 	defer h.Release()
 
-	for _, r := range repos {
-		db, _ := h.RegisterSyncDB(r, 0)
-		for _, pkg := range db.PkgCache().Slice() {
+	for _, r := range selected {
+		syncDB, err := h.RegisterSyncDB(r, 0)
+		if err != nil {
+			return fmt.Errorf("register sync database %q: %w", r, err)
+		}
+
+		for _, pkg := range syncDB.PkgCache().Slice() {
 			var repo Repo
 			var arch Arch
 			var base Base
-			al.db.Where("name = ?", pkg.DB().Name()).First(&repo)
-			al.db.Where("name = ?", pkg.Architecture()).First(&arch)
-			al.db.FirstOrCreate(&base, Base{Name: pkg.Base()})
+			if err := tx.Where("name = ?", pkg.DB().Name()).First(&repo).Error; err != nil {
+				return fmt.Errorf("find repository %q: %w", pkg.DB().Name(), err)
+			}
+			if err := tx.Where("name = ?", pkg.Architecture()).First(&arch).Error; err != nil {
+				return fmt.Errorf("find architecture %q: %w", pkg.Architecture(), err)
+			}
+			if err := tx.FirstOrCreate(&base, Base{Name: pkg.Base()}).Error; err != nil {
+				return fmt.Errorf("find package base %q: %w", pkg.Base(), err)
+			}
 
 			p := Package{
 				Name:           pkg.Name(),
-				Base:           base,
-				Repo:           repo,
-				Arch:           arch,
+				RepoID:         int(repo.ID),
+				ArchID:         int(arch.ID),
+				BaseID:         int(base.ID),
 				Version:        pkg.Version(),
 				Description:    pkg.Description(),
 				URL:            pkg.URL(),
@@ -237,10 +279,11 @@ func UpdatePackages(al *ArchLoong) {
 				CheckDepends: dep2str_list(pkg.CheckDepends().Slice()),
 				//FilesLastUpdate:
 			}
-			result := al.db.Model(Package{}).Create(&p)
-			if result.Error != nil {
-				fmt.Printf("insert %s failed, %s\n", pkg.Name(), result.Error)
+			if err := tx.Create(&p).Error; err != nil {
+				return fmt.Errorf("insert package %q: %w", pkg.Name(), err)
 			}
 		}
 	}
+
+	return nil
 }

@@ -76,9 +76,10 @@ func pageCount(total int64, limit int) int {
 
 func MirrorList(c *gin.Context) {
 	al := c.MustGet("archloong").(*ArchLoong)
+	mirrors := al.GetMirrors()
 
 	if strings.Contains(c.GetHeader("Accept"), "json") {
-		c.JSON(http.StatusOK, al.cfg.Mirrors)
+		c.JSON(http.StatusOK, mirrors)
 		return
 	}
 
@@ -122,7 +123,7 @@ func MirrorList(c *gin.Context) {
 
 	var ml []Mirror
 
-	for _, l := range al.cfg.Mirrors {
+	for _, l := range mirrors {
 		m := Mirror{
 			Region: "China",
 			URL:    l,
@@ -167,7 +168,7 @@ func Version(c *gin.Context) {
 		c.String(http.StatusNotFound, "404 page not found")
 		return
 	}
-	release.Mirrors = append([]string(nil), al.cfg.Mirrors...)
+	release.Mirrors = al.GetMirrors()
 	c.JSON(http.StatusOK, release)
 }
 
@@ -331,12 +332,13 @@ func PackageDownload(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "package not found"})
 		return
 	}
-	if len(al.cfg.Mirrors) == 0 {
+	mirrors := al.GetMirrors()
+	if len(mirrors) == 0 {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "no mirrors configured"})
 		return
 	}
 
-	mirror := al.cfg.Mirrors[rand.Intn(len(al.cfg.Mirrors))]
+	mirror := mirrors[rand.Intn(len(mirrors))]
 	url := fmt.Sprintf("%s/%s/os/loong64/%s", mirror, repo, pkg.FileName)
 	c.Redirect(http.StatusFound, url)
 }
