@@ -9,8 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/Jguer/go-alpm/v2"
 )
 
 var httpClient = &http.Client{Timeout: 15 * time.Second}
@@ -84,18 +82,6 @@ func getURL(url string) (body []byte, err error) {
 		return nil, err
 	}
 	return body, nil
-}
-
-func dep2str_list(deps []alpm.Depend) []string {
-	slice := []string{}
-	for _, v := range deps {
-		if v.Mod > 1 {
-			slice = append(slice, fmt.Sprintf("%s%s%s", v.Name, v.Mod.String(), v.Version))
-		} else {
-			slice = append(slice, v.Name)
-		}
-	}
-	return slice
 }
 
 func strlst_contains(s []string, str string) bool {

@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Jguer/go-alpm/v2"
 	"gorm.io/gorm"
 )
 
@@ -236,59 +235,68 @@ func (al *ArchLoong) getPkgFiles(repo, pkg string) ([]string, error) {
 }
 
 func UpdatePackages(al *ArchLoong, tx *gorm.DB, selected []string) error {
-	h, er := alpm.Initialize("/", al.cfg.RepoDir)
-	if er != nil {
-		return fmt.Errorf("initialize alpm: %w", er)
-	}
-	defer h.Release()
+	repoCache := make(map[string]Repo)
+	archCache := make(map[string]Arch)
+	baseCache := make(map[string]Base)
 
 	for _, r := range selected {
-		syncDB, err := h.RegisterSyncDB(r, 0)
+		entries, err := parseRepoDB(filepath.Join(al.cfg.RepoDir, "sync", r+".db"))
 		if err != nil {
-			return fmt.Errorf("register sync database %q: %w", r, err)
+			return fmt.Errorf("parse repository %q: %w", r, err)
 		}
 
-		for _, pkg := range syncDB.PkgCache().Slice() {
-			var repo Repo
-			var arch Arch
-			var base Base
-			if err := tx.Where("name = ?", pkg.DB().Name()).First(&repo).Error; err != nil {
-				return fmt.Errorf("find repository %q: %w", pkg.DB().Name(), err)
+		repo, ok := repoCache[r]
+		if !ok {
+			if err := tx.Where("name = ?", r).First(&repo).Error; err != nil {
+				return fmt.Errorf("find repository %q: %w", r, err)
 			}
-			if err := tx.Where("name = ?", pkg.Architecture()).First(&arch).Error; err != nil {
-				return fmt.Errorf("find architecture %q: %w", pkg.Architecture(), err)
+			repoCache[r] = repo
+		}
+
+		for i := range entries {
+			e := &entries[i]
+
+			arch, ok := archCache[e.Arch]
+			if !ok {
+				if err := tx.Where("name = ?", e.Arch).First(&arch).Error; err != nil {
+					return fmt.Errorf("find architecture %q: %w", e.Arch, err)
+				}
+				archCache[e.Arch] = arch
 			}
-			if err := tx.FirstOrCreate(&base, Base{Name: pkg.Base()}).Error; err != nil {
-				return fmt.Errorf("find package base %q: %w", pkg.Base(), err)
+
+			base, ok := baseCache[e.Base]
+			if !ok {
+				if err := tx.FirstOrCreate(&base, Base{Name: e.Base}).Error; err != nil {
+					return fmt.Errorf("find package base %q: %w", e.Base, err)
+				}
+				baseCache[e.Base] = base
 			}
 
 			p := Package{
-				Name:           pkg.Name(),
+				Name:           e.Name,
 				RepoID:         int(repo.ID),
 				ArchID:         int(arch.ID),
 				BaseID:         int(base.ID),
-				Version:        pkg.Version(),
-				Description:    pkg.Description(),
-				URL:            pkg.URL(),
-				FileName:       pkg.FileName(),
-				CompressedSize: pkg.Size(),
-				InstalledSize:  pkg.ISize(),
-				BuildDate:      pkg.BuildDate(),
-				//LastUpdate:
-				Packager:     pkg.Packager(),
-				Groups:       pkg.Groups().Slice(),
-				Licenses:     pkg.Licenses().Slice(),
-				Conflicts:    dep2str_list(pkg.Conflicts().Slice()),
-				Provides:     dep2str_list(pkg.Provides().Slice()),
-				Replaces:     dep2str_list(pkg.Replaces().Slice()),
-				Depends:      dep2str_list(pkg.Depends().Slice()),
-				OptDepends:   dep2str_list(pkg.OptionalDepends().Slice()),
-				MakeDepends:  dep2str_list(pkg.MakeDepends().Slice()),
-				CheckDepends: dep2str_list(pkg.CheckDepends().Slice()),
-				//FilesLastUpdate:
+				Version:        e.Version,
+				Description:    e.Description,
+				URL:            e.URL,
+				FileName:       e.FileName,
+				CompressedSize: e.CompressedSize,
+				InstalledSize:  e.InstalledSize,
+				BuildDate:      e.BuildDate,
+				Packager:       e.Packager,
+				Groups:         e.Groups,
+				Licenses:       e.Licenses,
+				Conflicts:      e.Conflicts,
+				Provides:       e.Provides,
+				Replaces:       e.Replaces,
+				Depends:        e.Depends,
+				OptDepends:     e.OptDepends,
+				MakeDepends:    e.MakeDepends,
+				CheckDepends:   e.CheckDepends,
 			}
 			if err := tx.Create(&p).Error; err != nil {
-				return fmt.Errorf("insert package %q: %w", pkg.Name(), err)
+				return fmt.Errorf("insert package %q: %w", e.Name, err)
 			}
 		}
 	}

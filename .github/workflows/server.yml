@@ -22,7 +22,6 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    container: archlinux:latest
     permissions:
       contents: read
 
@@ -30,8 +29,11 @@ jobs:
       - name: Check out server
         uses: actions/checkout@v7
 
-      - name: Install toolchain
-        run: pacman -Syu --noconfirm --needed go gcc pkgconf git nodejs
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
 
       - name: Check formatting
         run: test -z "$(gofmt -l .)"

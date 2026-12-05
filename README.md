@@ -5,7 +5,11 @@ Server-side REST API for [loongarchlinux.org](https://loongarchlinux.org).
 ## Requirements
 
 - Go 1.23 or newer
-- libalpm headers (`pacman` package) and a C compiler (cgo)
+- A C compiler (the SQLite driver uses cgo)
+
+libalpm is no longer required: sync databases are parsed directly from the
+gzip-compressed pacman repository files. The resulting binary links only libc
+(glibc 2.34 or newer), so a binary built on Arch also runs on Ubuntu 22.04+.
 
 ## Build and test
 
