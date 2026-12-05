@@ -1,0 +1,46 @@
+name: Server CI
+
+on:
+  push:
+    branches:
+      - server
+    paths:
+      - "**/*.go"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/server.yml"
+  pull_request:
+    branches:
+      - server
+    paths:
+      - "**/*.go"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/server.yml"
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out server
+        uses: actions/checkout@v7
+
+      - name: Install toolchain
+        run: pacman -Syu --noconfirm --needed go gcc pkgconf git nodejs
+
+      - name: Check formatting
+        run: test -z "$(gofmt -l .)"
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race ./...
+
+      - name: Build
+        run: go build -o archloong .
